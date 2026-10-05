@@ -531,6 +531,7 @@ fn process_file(path: PathBuf, options: &Options<'_>) -> Report {
             "{} {filename}",
             console.style(style::RED, "Unable to read")
         );
+        report.result.failed = true;
         return report;
     };
 

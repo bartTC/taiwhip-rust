@@ -134,7 +134,7 @@ fn stdin_passes_invalid_utf8_through() {
         .write_all(b"\xff\xfe<div class=\"p-4 m-2\">")
         .unwrap();
     let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(5));
     assert_eq!(output.stdout, b"\xff\xfe<div class=\"p-4 m-2\">");
     assert!(String::from_utf8_lossy(&output.stderr).contains("not valid UTF-8"));
 }
@@ -174,7 +174,7 @@ fn invalid_arguments_are_usage_errors() {
         (&["-c"], "-c"),
     ] {
         let run = tailwhip(args, tmp.path(), None);
-        assert_eq!(run.code, 2, "{args:?}");
+        assert_eq!(run.code, 1, "{args:?}");
         assert!(run.stderr.contains(message), "{}", run.stderr);
         assert!(run.stderr.contains("--help"), "{}", run.stderr);
     }
@@ -209,12 +209,12 @@ fn no_files_found_is_an_error() {
     let tmp = TempDir::new().unwrap();
     fs::create_dir(tmp.path().join("empty")).unwrap();
     let run = tailwhip(&["empty"], tmp.path(), None);
-    assert_eq!(run.code, 1);
+    assert_eq!(run.code, 4);
     assert!(run.output().contains("No files found"));
 
     // Quiet mode still reports the error
     let run = tailwhip(&["empty", "-q"], tmp.path(), None);
-    assert_eq!(run.code, 1);
+    assert_eq!(run.code, 4);
     assert!(run.stderr.contains("No files found"));
     assert_eq!(run.stdout, "");
 }
@@ -232,7 +232,7 @@ fn nonexistent_configuration_file_is_an_error() {
         tmp.path(),
         None,
     );
-    assert_eq!(run.code, 1);
+    assert_eq!(run.code, 3);
     assert!(run.output().to_lowercase().contains("not found"));
     assert!(run.output().contains("nonexistent_config.toml"));
     assert!(!run.output().contains("panicked"));
@@ -248,7 +248,7 @@ fn invalid_configuration_is_reported_cleanly() {
     );
     write(tmp.path(), "bad.toml", "verbosity = [1, 2]\n");
     let run = tailwhip(&["test.html", "-c", "bad.toml"], tmp.path(), None);
-    assert_eq!(run.code, 1);
+    assert_eq!(run.code, 3);
     assert!(run.stderr.contains("Invalid configuration in bad.toml"));
 
     write(
@@ -257,7 +257,7 @@ fn invalid_configuration_is_reported_cleanly() {
         "[[class_patterns]]\nname = \"x\"\nregex = \"(\"\n",
     );
     let run = tailwhip(&["test.html", "-c", "badregex.toml"], tmp.path(), None);
-    assert_eq!(run.code, 1);
+    assert_eq!(run.code, 3);
     assert!(run.stderr.contains("Invalid class pattern 'x'"));
 
     // The Python tool's pattern format, with a template, is rejected clearly
@@ -267,7 +267,7 @@ fn invalid_configuration_is_reported_cleanly() {
         "[[class_patterns]]\nname = \"x\"\nregex = \"(?P<classes>.*)\"\ntemplate = \"{classes}\"\n",
     );
     let run = tailwhip(&["test.html", "-c", "old.toml"], tmp.path(), None);
-    assert_eq!(run.code, 1);
+    assert_eq!(run.code, 3);
     assert!(
         run.stderr.contains("Invalid configuration in old.toml"),
         "{}",
@@ -334,7 +334,7 @@ fn dry_run_does_not_modify_the_file() {
     let tmp = TempDir::new().unwrap();
     let file = write(tmp.path(), "test.html", UNSORTED_HTML);
     let run = tailwhip(&["test.html", "-vv"], tmp.path(), None);
-    assert_eq!(run.code, 0);
+    assert_eq!(run.code, 2);
     assert_eq!(fs::read_to_string(&file).unwrap(), UNSORTED_HTML);
     assert!(run.stdout.contains("Would update "));
     assert!(run.stdout.contains("Dry Run"));
@@ -356,7 +356,7 @@ fn write_mode_processes_a_directory() {
         r#"<div class="text-lg font-bold text-gray-900"></div>"#,
     );
     let run = tailwhip(&["."], tmp.path(), None);
-    assert_eq!(run.code, 0);
+    assert_eq!(run.code, 2);
     assert_eq!(run.stdout.matches("Would update").count(), 2);
 
     let run = tailwhip(&[".", "--write"], tmp.path(), None);
@@ -386,7 +386,7 @@ fn already_sorted_files_are_reported_when_verbose() {
 }
 
 #[test]
-fn unreadable_files_are_skipped() {
+fn unreadable_files_are_read_errors() {
     let tmp = TempDir::new().unwrap();
     fs::write(
         tmp.path().join("binary.html"),
@@ -394,9 +394,30 @@ fn unreadable_files_are_skipped() {
     )
     .unwrap();
     let run = tailwhip(&["binary.html", "-v"], tmp.path(), None);
-    assert_eq!(run.code, 0);
+    assert_eq!(run.code, 5);
     assert!(run.output().contains("Unable to read"));
     assert!(run.stdout.contains("1 skipped"));
+}
+
+#[test]
+fn exit_codes_tell_what_happened() {
+    let tmp = TempDir::new().unwrap();
+    let file = write(tmp.path(), "page.html", UNSORTED_HTML);
+    // A dry run that finds work, then the write, then nothing left to do
+    assert_eq!(tailwhip(&["page.html"], tmp.path(), None).code, 2);
+    assert_eq!(
+        tailwhip(&["page.html", "--write"], tmp.path(), None).code,
+        0
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), SORTED_HTML);
+    assert_eq!(tailwhip(&["page.html"], tmp.path(), None).code, 0);
+    // Stdin succeeds whether or not it changed anything: editors take any
+    // other code for a failure
+    assert_eq!(tailwhip(&[], tmp.path(), Some(UNSORTED_HTML)).code, 0);
+    // A read error wins over files that would change
+    fs::write(tmp.path().join("bad.html"), b"\xff").unwrap();
+    write(tmp.path(), "page.html", UNSORTED_HTML);
+    assert_eq!(tailwhip(&["."], tmp.path(), None).code, 5);
 }
 
 #[test]
@@ -601,7 +622,8 @@ fn quiet_overrides_verbose() {
     let tmp = TempDir::new().unwrap();
     write(tmp.path(), "test.html", UNSORTED_HTML);
     let run = tailwhip(&["test.html", "-vvv", "--quiet"], tmp.path(), None);
-    assert_eq!(run.code, 0);
+    // Quiet, but the exit code still says the file would change
+    assert_eq!(run.code, 2);
     assert_eq!(run.stdout, "");
 }
 

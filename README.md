@@ -221,7 +221,10 @@ the sort was free to change, and these details differ on purpose:
   is replaced. Quotes, spacing and letter case around it stay as written,
   where Python normalized `class = "x"` to `class="x"`.
 - **The command line has the same flags plus `--no-ignore`**, but its own
-  help text and error messages. Usage errors exit with code 2.
+  help text and error messages.
+- **Exit codes tell what happened**, see below. A dry run that finds files
+  to sort exits with 2, so `tailwhip templates/` works as a CI check. The
+  Python tool exited with 1 for every error and 0 otherwise.
 - **`pyproject.toml` is looked for from the files being processed**, so
   `tailwhip ../other-project/` uses that project's settings. The Python tool
   looked from the current directory, which stdin still does.
@@ -233,10 +236,24 @@ the sort was free to change, and these details differ on purpose:
 - **Reported paths are absolute** but symbolic links are not resolved.
 - **Files are reported in path order**, all at once when the run ends.
   Python printed each file as its thread finished.
-- Invalid UTF-8 on stdin is passed through unchanged with exit code 1
+- Invalid UTF-8 on stdin is passed through unchanged with exit code 5
   instead of a traceback.
 - Not supported: `TAILWHIP_*` environment variables (undocumented Dynaconf
   behavior) and extended glob syntax such as `@(a|b)`.
+
+## Exit codes
+
+| Code | Meaning |
+|-----:|---------|
+| 0 | Success: nothing to change, the changes were written, or stdin was sorted |
+| 1 | Invalid arguments, or no paths and nothing piped in |
+| 2 | Dry run: files would be rewritten |
+| 3 | Invalid configuration or class pattern |
+| 4 | The paths matched no files |
+| 5 | A file, stdin or stdout could not be read or written |
+
+Stdin mode exits with 0 whether or not it sorted anything, since editors
+take any other code for a failure. A read or write error wins over 2.
 
 ## Configuration
 

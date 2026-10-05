@@ -8,6 +8,8 @@ use std::process::ExitCode;
 
 use bpaf::Bpaf;
 
+use crate::exit::Exit;
+
 /// Sort Tailwind CSS classes in HTML and CSS files.
 #[derive(Debug, Clone, Bpaf)]
 #[bpaf(options, footer(FOOTER))]
@@ -53,11 +55,19 @@ const FOOTER: &str = "
    tailwhip src/templates/                   Check all HTML and CSS files below
    tailwhip src/ --write                     Sort them in place
    tailwhip index.html -vv                   Show a diff for each file
-   echo '<p class=\"p-4 m-2\">' | tailwhip     Read stdin, write stdout";
+   echo '<p class=\"p-4 m-2\">' | tailwhip     Read stdin, write stdout
+ 
+ Exit codes:
+   0  Success: nothing to change, the changes were written, or stdin was sorted
+   1  Invalid arguments, or no paths and nothing piped in
+   2  Dry run: files would be rewritten
+   3  Invalid configuration or class pattern
+   4  The paths matched no files
+   5  A file, stdin or stdout could not be read or written";
 
 impl Cli {
     /// The options of this process, or the exit code once help, the
-    /// version or a usage error was printed. Usage errors exit with code 2.
+    /// version or a usage error was printed.
     pub fn parse() -> Result<Cli, ExitCode> {
         match cli().run_inner(bpaf::Args::current_args()) {
             Ok(cli) if cli.version => {
@@ -71,7 +81,7 @@ impl Cli {
                     return Err(ExitCode::SUCCESS);
                 }
                 eprintln!("Run tailwhip --help for more information.");
-                Err(ExitCode::from(2))
+                Err(Exit::Usage.into())
             }
         }
     }

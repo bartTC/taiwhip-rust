@@ -1,5 +1,6 @@
 //! The tailwhip command line interface.
 
+mod exit;
 mod options;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -11,6 +12,7 @@ use tailwhip::console::{Console, style};
 use tailwhip::files::{Options, apply_changes, common_dir};
 use tailwhip::process::Processor;
 
+use crate::exit::Exit;
 use crate::options::Cli;
 
 fn main() -> ExitCode {
@@ -25,7 +27,7 @@ fn main() -> ExitCode {
         && !file.exists()
     {
         eprintln!("Custom configuration file {} not found.", file.display());
-        return ExitCode::FAILURE;
+        return Exit::Config.into();
     }
 
     let mut config = Config::default();
@@ -43,7 +45,7 @@ fn main() -> ExitCode {
         && let Err(error) = config.apply_pyproject(&pyproject)
     {
         eprintln!("{error}");
-        return ExitCode::FAILURE;
+        return Exit::Config.into();
     }
 
     // 2. A custom configuration file overrides pyproject.toml
@@ -51,7 +53,7 @@ fn main() -> ExitCode {
         && let Err(error) = config.apply_file(file)
     {
         eprintln!("{error}");
-        return ExitCode::FAILURE;
+        return Exit::Config.into();
     }
 
     // 3. Command line options override everything
@@ -70,7 +72,7 @@ fn main() -> ExitCode {
         Ok(processor) => processor,
         Err(error) => {
             eprintln!("{error}");
-            return ExitCode::FAILURE;
+            return Exit::Config.into();
         }
     };
 
@@ -88,7 +90,7 @@ fn main() -> ExitCode {
             style::RED,
             "Error: No paths provided. Provide file paths or pipe content to stdin.",
         ));
-        return ExitCode::FAILURE;
+        return Exit::Usage.into();
     }
 
     // Handle file mode --------------------------------------------------------
@@ -110,7 +112,7 @@ fn main() -> ExitCode {
 
     if !summary.found_any {
         console.error(console.style(style::RED, "Error: No files found"));
-        return ExitCode::FAILURE;
+        return Exit::NoFiles.into();
     }
 
     if config.verbosity >= verbosity::VERBOSE {
@@ -132,7 +134,9 @@ fn main() -> ExitCode {
     }
 
     if summary.failed > 0 {
-        ExitCode::FAILURE
+        Exit::Io.into()
+    } else if summary.changed > 0 && !config.write_mode {
+        Exit::WouldRewrite.into()
     } else {
         ExitCode::SUCCESS
     }
@@ -165,7 +169,7 @@ fn run_stdin(processor: &Processor) -> ExitCode {
     let mut input = Vec::new();
     if let Err(error) = io::stdin().lock().read_to_end(&mut input) {
         eprintln!("Unable to read stdin: {error}");
-        return ExitCode::FAILURE;
+        return Exit::Io.into();
     }
 
     let (output, status) = match std::str::from_utf8(&input) {
@@ -175,7 +179,7 @@ fn run_stdin(processor: &Processor) -> ExitCode {
         ),
         Err(_) => {
             eprintln!("Error: stdin is not valid UTF-8; passing it through unchanged.");
-            (input, ExitCode::FAILURE)
+            (input, Exit::Io.into())
         }
     };
 
@@ -185,7 +189,7 @@ fn run_stdin(processor: &Processor) -> ExitCode {
         .and_then(|_| stdout.flush())
         .is_err()
     {
-        return ExitCode::FAILURE;
+        return Exit::Io.into();
     }
     status
 }
