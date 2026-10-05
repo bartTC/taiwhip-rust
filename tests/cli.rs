@@ -169,21 +169,24 @@ fn help_and_version() {
 fn invalid_arguments_are_usage_errors() {
     let tmp = TempDir::new().unwrap();
     for (args, message) in [
-        (&["--bogus"][..], "'--bogus'"),
-        (&["-x"], "'-x'"),
-        (&["-c"], "'-c'"),
+        (&["--bogus"][..], "--bogus"),
+        (&["-x"], "-x"),
+        (&["-c"], "-c"),
     ] {
         let run = tailwhip(args, tmp.path(), None);
         assert_eq!(run.code, 2, "{args:?}");
         assert!(run.stderr.contains(message), "{}", run.stderr);
         assert!(run.stderr.contains("--help"), "{}", run.stderr);
     }
-    // Short flags combine, and values attach in either form
+    // Short flags combine, and values attach in any of the usual forms
     write(tmp.path(), "a.html", r#"<p class="p-4 m-2">"#);
     write(tmp.path(), "c.toml", "verbosity = 1\n");
     for args in [
         &["-wvq", "a.html"][..],
-        &["a.html", "-cc.toml", "--configuration=c.toml"],
+        &["a.html", "-c", "c.toml"],
+        &["a.html", "-cc.toml"],
+        &["a.html", "--configuration=c.toml"],
+        &["a.html", "--configuration", "c.toml"],
     ] {
         assert_eq!(tailwhip(args, tmp.path(), None).code, 0, "{args:?}");
     }

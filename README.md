@@ -200,7 +200,7 @@ order had to stay the same:
 | `class="..."`, `class='...'` and `@apply` are found by hand-written scanners instead of regexes. They match exactly what the regexes matched, Unicode whitespace and the `ſ` that `(?i)` accepts for `s` included; a test compares them on random input. `class_patterns` now adds regexes for other syntaxes rather than replacing the built-in patterns. | No regex is compiled for the defaults; scans of the 3.8 MB file: 7.8 to 2.9 ms |
 | Only the `[tool.tailwhip]` section of a `pyproject.toml` is parsed, and a file that never uses `tailwhip` as a key is not parsed at all. | 180 to 80 µs per start in a project with a 10 KB `pyproject.toml` |
 | The default lists are borrowed from the binary instead of copied into 600 strings, and the sorter's tables are built without formatting strings or growing maps. | 0.1 ms per start |
-| The command line is parsed by `lexopt` and a short hand-written parser instead of clap, which built its whole model of the command line on every start. | 260 KB smaller binary, 20 µs per start |
+| The command line is parsed by `bpaf` instead of clap, which built its whole model of the command line, help texts included, on every start. bpaf generates the parser and the help text from the option struct's doc comments. | 165 KB smaller binary; start-up the same within measurement noise |
 
 Together: the one-line call went from 2.12 to 1.7 ms measured by a Rust
 runner, and the tool's own share of it from 0.68 to 0.25 ms.

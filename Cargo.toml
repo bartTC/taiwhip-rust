@@ -16,9 +16,9 @@ name = "tailwhip"
 path = "src/main.rs"
 
 [dependencies]
+bpaf = { version = "0.9", features = ["derive"] }
 globset = "0.4"
 ignore = "0.4"
-lexopt = "0.3"
 memchr = "2"
 rayon = "1.12"
 regex-automata = "0.4"

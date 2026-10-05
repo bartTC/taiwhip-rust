@@ -1,122 +1,22 @@
 //! The tailwhip command line interface.
 
+mod options;
+
 use std::io::{self, IsTerminal, Read, Write};
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
-
-use lexopt::prelude::*;
 
 use tailwhip::config::{Config, find_pyproject, verbosity};
 use tailwhip::console::{Console, style};
 use tailwhip::files::{Options, apply_changes, common_dir};
 use tailwhip::process::Processor;
 
-const HELP: &str = "\
-Sort Tailwind CSS classes in HTML and CSS files.
-
-Usage: tailwhip [OPTIONS] [PATH]...
-
-Arguments:
-  [PATH]...                  Files or directories to process. Omit to read
-                             from stdin. Directories are searched for HTML
-                             and CSS files, skipping hidden files and what
-                             .gitignore excludes.
-
-Options:
-  -w, --write                Write changes to files (default: dry-run mode).
-  -q, --quiet                Suppress output except errors and warnings.
-  -v, --verbose              Increase output verbosity (-v: unchanged files
-                             and summary, -vv: diff). Repeatable.
-  -c, --configuration FILE   Load a configuration file (overrides
-                             pyproject.toml settings).
-      --no-ignore            Also process hidden files and files excluded by
-                             .gitignore when searching directories.
-  -h, --help                 Show this help and exit.
-  -V, --version              Show the version and exit.
-
-Examples:
-
-  # Check a single file (dry-run by default)
-  tailwhip index.html
-
-  # Sort classes in multiple files
-  tailwhip file1.html file2.html styles.css
-
-  # Process all HTML and CSS files in a directory
-  tailwhip src/templates/
-
-  # Actually write changes to files
-  tailwhip src/ --write
-
-  # Preview detailed diff before writing
-  tailwhip index.html -vv
-
-  # Read from stdin and output to stdout
-  echo '<div class=\"mt-4 p-2 bg-blue-500\"></div>' | tailwhip
-";
-
-/// The command line arguments.
-#[derive(Debug, Default)]
-struct Cli {
-    paths: Vec<PathBuf>,
-    write: bool,
-    no_ignore: bool,
-    quiet: bool,
-    verbose: u8,
-    configuration: Option<PathBuf>,
-}
-
-/// What the command line asks for.
-enum Command {
-    Run(Cli),
-    Help,
-    Version,
-}
-
-impl Cli {
-    /// Parse the arguments of this process. A hand-written parser over
-    /// `lexopt` instead of clap, which built its whole model of the command
-    /// line, help texts included, on every start.
-    fn parse() -> Result<Command, lexopt::Error> {
-        let mut cli = Cli::default();
-        let mut parser = lexopt::Parser::from_env();
-        while let Some(arg) = parser.next()? {
-            match arg {
-                Short('w') | Long("write") => cli.write = true,
-                Short('q') | Long("quiet") => cli.quiet = true,
-                Short('v') | Long("verbose") => cli.verbose = cli.verbose.saturating_add(1),
-                Short('c') | Long("configuration") => {
-                    cli.configuration = Some(parser.value()?.into());
-                }
-                Long("no-ignore") => cli.no_ignore = true,
-                Short('h') | Long("help") => return Ok(Command::Help),
-                Short('V') | Long("version") => return Ok(Command::Version),
-                Value(path) => cli.paths.push(path.into()),
-                _ => return Err(arg.unexpected()),
-            }
-        }
-        Ok(Command::Run(cli))
-    }
-}
+use crate::options::Cli;
 
 fn main() -> ExitCode {
     let cli = match Cli::parse() {
-        Ok(Command::Run(cli)) => cli,
-        Ok(Command::Help) => {
-            print!("{HELP}");
-            return ExitCode::SUCCESS;
-        }
-        Ok(Command::Version) => {
-            println!("tailwhip {}", env!("CARGO_PKG_VERSION"));
-            return ExitCode::SUCCESS;
-        }
-        Err(error) => {
-            eprintln!(
-                "error: {error}\n\nUsage: tailwhip [OPTIONS] [PATH]...\nFor more information, try '--help'."
-            );
-            return ExitCode::from(2);
-        }
+        Ok(cli) => cli,
+        Err(code) => return code,
     };
 
     // Setup configuration values ---------------------------------------------
@@ -161,7 +61,9 @@ fn main() -> ExitCode {
     if cli.quiet {
         config.verbosity = verbosity::QUIET;
     } else if cli.verbose > 0 {
-        config.verbosity = cli.verbose.saturating_add(1);
+        config.verbosity = u8::try_from(cli.verbose)
+            .unwrap_or(u8::MAX)
+            .saturating_add(1);
     }
 
     let processor = match Processor::new(&config) {
