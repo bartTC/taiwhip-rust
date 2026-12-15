@@ -546,6 +546,7 @@ whitespace-normal
 whitespace-nowrap
 whitespace-pre
 
+break-normal
 break-words
 break-all
 break-keep

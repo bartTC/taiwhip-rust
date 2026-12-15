@@ -115,7 +115,10 @@ mod parse_class {
 
     #[test]
     fn compound_prefix() {
-        assert_eq!(sorter().parse_class("inline-flex").prefix, "inline-flex");
+        let s = sorter();
+        assert_eq!(s.parse_class("inline-flex").prefix, "inline-flex");
+        assert_eq!(s.parse_class("break-normal").prefix, "break-normal");
+        assert_eq!(s.parse_class("contain-inline-size").prefix, "contain");
     }
 
     #[test]
@@ -225,6 +228,16 @@ fn prefix_order() {
         ["container", "flex", "p-4"]
     );
     assert_eq!(sorted(&["p-4", "m-4"]), ["m-4", "p-4"]);
+    // Containment sorts with layout, after isolation
+    assert_eq!(
+        sorted(&["p-4", "contain-paint", "isolate", "block"]),
+        ["block", "isolate", "contain-paint", "p-4"]
+    );
+    // break-normal is a word break utility, not an unknown class
+    assert_eq!(
+        sorted(&["break-all", "whitespace-nowrap", "break-normal"]),
+        ["whitespace-nowrap", "break-normal", "break-all"]
+    );
     // Unknown prefixes sort alphabetically, before everything else
     assert_eq!(
         sorted(&["zzz-custom", "aaa-custom"]),
@@ -542,7 +555,7 @@ fn class_groups() -> Vec<Vec<&'static str>> {
 fn golden_groups_are_loaded() {
     let groups = class_groups();
     assert_eq!(groups.len(), 87);
-    assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), 601);
+    assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), 602);
 }
 
 #[test]
